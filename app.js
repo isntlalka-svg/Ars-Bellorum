@@ -82,6 +82,8 @@ let engineBootAttempt = 0;
 let lastEngineInfo = '';
 let activeBoardDrag = null;
 let suppressNextBoardClick = false;
+let computerStartTimer = null;
+let lastComputerMove = null;
 
 function normalizeSan(san) { return String(san).replace(/[+#?!]+/g, '').replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O'); }
 function setEngineStatus(state, message) {
@@ -102,8 +104,9 @@ function gameOverText() {
 function currentTurnText() {
   const over = gameOverText();
   if (over) return over;
-  if (myTurn()) return game.isCheck() ? 'Ваш ход — король под шахом' : 'Ваш ход — можно анализировать';
-  return game.isCheck() ? 'Соперник под шахом — внеси его ход' : 'Ход соперника — отметь его ход';
+  if (currentSearch?.mode === 'computer') return 'Компьютер выбирает ход…';
+  if (myTurn()) return game.isCheck() ? 'Твой ход — король под шахом' : 'Твой ход';
+  return game.isCheck() ? 'Компьютер под шахом — ищет выход' : 'Ход компьютера';
 }
 function renderBoard() {
   const boardElement = $('board');
@@ -135,9 +138,9 @@ function renderBoard() {
       if (legalMove) button.classList.add('legal', legalMove.captured ? 'capture' : 'quiet');
       if (squareName === recommendedFrom) button.classList.add('recommended-from');
       if (squareName === recommendedTo) button.classList.add('recommended-to');
-      if ((playerColor === 'w' && screenRank === 7) || (playerColor === 'b' && screenRank === 7)) {
+      if (screenRank === 7) {
         const coord = document.createElement('span'); coord.className = 'coord'; coord.textContent = FILES[file]; button.appendChild(coord);
-      } else if ((playerColor === 'w' && screenFile === 0) || (playerColor === 'b' && screenFile === 0)) {
+      } else if (screenFile === 0) {
         const coord = document.createElement('span'); coord.className = 'coord'; coord.textContent = String(rank + 1); button.appendChild(coord);
       }
       if (piece) {
@@ -151,14 +154,15 @@ function renderBoard() {
   }
   $('turnLabel').textContent = currentTurnText();
   $('moveCounter').textContent = `Ход ${game.moveNumber()}`;
-  $('orientationLabel').textContent = `Вы играете ${playerColor === 'w' ? 'белыми' : 'чёрными'}`;
+  $('orientationLabel').textContent = `Твои фигуры: ${playerColor === 'w' ? 'белые' : 'чёрные'}`;
   $('checkLabel').textContent = game.isCheck() ? 'ШАХ' : '';
-  $('instruction').textContent = gameOverText() || (myTurn() ? 'Твой ход. Перетащи фигуру на нужную клетку или выбери рекомендацию движка.' : 'Ход соперника. Перетащи его фигуру на новую клетку или введи ход ниже.');
-  $('entryHint').textContent = gameOverText() || (myTurn() ? 'Сейчас твой ход — сделай ход на доске или выбери рекомендацию.' : 'Ожидается ход соперника.');
+  $('instruction').textContent = gameOverText() || (myTurn()
+    ? (engineReady ? 'Твой ход. Сделай ход на доске — компьютер автоматически ответит.' : 'Твой ход. Движок подключается; после хода компьютер ответит, когда будет готов.')
+    : (engineReady ? 'Компьютер думает и скоро сделает ход.' : 'Сейчас должен ходить компьютер. Подключи Stockfish кнопкой выше.'));
+  $('analyzeBtn').textContent = currentSearch?.mode === 'computer' ? 'Компьютер думает…' : 'Подсказать ход';
   $('analyzeBtn').disabled = !myTurn() || !!gameOverText() || !engineReady || !!currentSearch;
-  $('enterMoveBtn').disabled = myTurn() || !!gameOverText();
-  $('moveInput').disabled = myTurn() || !!gameOverText();
-  $('undoBtn').disabled = verboseHistory.length === 0;
+  $('undoBtn').disabled = !verboseHistory.some(move => move.color === playerColor);
+  if ($('applyBtn')) $('applyBtn').textContent = 'Сыграть подсказку';
   renderOpening();
   renderHistory();
 }
@@ -173,6 +177,7 @@ function selectBoardSquare(square) {
   }
 }
 function onSquareClick(square) {
+  if (!myTurn() || currentSearch?.mode === 'computer') return;
   if (suppressNextBoardClick) { suppressNextBoardClick = false; return; }
   if (gameOverText()) return;
   if (selectedSquare) {
@@ -183,6 +188,7 @@ function onSquareClick(square) {
   renderBoard();
 }
 function makeBoardMove(move) {
+  if (!myTurn() || gameOverText()) return;
   try {
     const made = game.move({ from: move.from, to: move.to, promotion: move.promotion || 'q' });
     if (!made) return;
@@ -190,6 +196,7 @@ function makeBoardMove(move) {
   } catch (e) { errorBox(`Не удалось записать ход: ${e.message}`); }
 }
 function beginBoardDrag(event) {
+  if (!myTurn() || currentSearch?.mode === 'computer') return;
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   if (gameOverText()) return;
   const squareElement = event.target.closest('.square');
@@ -253,30 +260,33 @@ function clearAnalysis() {
   $('analysisResult').classList.add('hidden');
   $('candidateList').innerHTML = '';
 }
+function stopCurrentSearch() {
+  if (requestTimer) clearTimeout(requestTimer);
+  requestTimer = null;
+  if (currentSearch && engineWorker) {
+    try { engineWorker.postMessage('stop'); } catch (_) {}
+  }
+  currentSearch = null;
+  $('progressLine').classList.add('hidden');
+}
 function afterPositionChange() {
   clearAnalysis(); clearError();
   selectedSquare = null; selectedLegal = [];
+  lastComputerMove = null;
   renderBoard();
+  scheduleComputerTurn();
 }
-function makeOpponentMove(move) {
-  try {
-    const made = game.move({ from: move.from, to: move.to, promotion: move.promotion || 'q' });
-    if (!made) return;
-    afterPositionChange();
-  } catch (e) { errorBox(`Не удалось записать ход: ${e.message}`); }
-}
-function inputOpponentMove() {
-  if (myTurn()) return;
-  const raw = $('moveInput').value.trim();
-  if (!raw) return;
-  try {
-    const made = game.move(raw);
-    $('moveInput').value = '';
-    afterPositionChange();
-    $('entryHint').textContent = `Записан ход: ${made.san}`;
-  } catch (e) {
-    $('entryHint').textContent = 'Не распознал ход. Введи SAN (например, Nf6), UCI (g8f6) или отметь ход на доске.';
+function scheduleComputerTurn() {
+  if (computerStartTimer) clearTimeout(computerStartTimer);
+  if (gameOverText() || myTurn() || currentSearch) return;
+  if (!engineReady) {
+    setEngineStatus('loading', 'Ожидаю подключения движка для хода компьютера…');
+    return;
   }
+  computerStartTimer = setTimeout(() => {
+    computerStartTimer = null;
+    startSearch('computer');
+  }, 250);
 }
 function renderHistory() {
   const history = game.history();
@@ -305,6 +315,7 @@ function renderOpening() {
 }
 
 function startEngine() {
+  stopCurrentSearch();
   engineBootAttempt++;
   const attemptId = engineBootAttempt;
   engineReady = false;
@@ -350,8 +361,9 @@ function startEngine() {
 function engineFailure(message) {
   engineReady = false;
   currentSearch = null;
-  if (engineTimer) clearTimeout(engineTimer);
   if (requestTimer) clearTimeout(requestTimer);
+  requestTimer = null;
+  if (engineTimer) clearTimeout(engineTimer);
   setEngineStatus('error', 'Ошибка подключения движка');
   $('progressLine').classList.add('hidden');
   $('analyzeBtn').disabled = true;
@@ -369,7 +381,7 @@ function handleEngineLine(line) {
     engineReady = true;
     if (engineTimer) clearTimeout(engineTimer);
     setEngineStatus('ready', 'Stockfish 19 Lite подключён локально');
-    clearError(); renderBoard(); return;
+    clearError(); renderBoard(); scheduleComputerTurn(); return;
   }
   if (line.startsWith('info ')) {
     lastEngineInfo = line;
@@ -393,26 +405,30 @@ function parseInfoLine(line) {
   if (!pv) return null;
   return { depth, multipv, cp: cpMatch ? Number(cpMatch[1]) : null, mate: mateMatch ? Number(mateMatch[1]) : null, pv: pv.trim().split(/\s+/) };
 }
-function startAnalysis() {
-  if (!engineReady || !myTurn() || gameOverText() || currentSearch) return;
-  clearError(); clearAnalysis();
-  const depth = Number($('depth').value);
-  const elo = $('elo').value;
+function startAnalysis() { startSearch('hint'); }
+function startSearch(mode) {
+  if (!engineReady || gameOverText() || currentSearch) return;
+  if (mode === 'hint' && !myTurn()) return;
+  if (mode === 'computer' && myTurn()) return;
+  clearError();
+  if (mode === 'hint') clearAnalysis();
+  const depth = Number($('depth').value || 10);
+  const elo = $('elo').value || 'max';
   const fen = game.fen();
-  currentSearch = { fen, depth, candidates: new Map(), started: Date.now() };
+  currentSearch = { mode, fen, depth, candidates: new Map(), started: Date.now() };
   $('progressLine').classList.remove('hidden');
   $('analyzeBtn').disabled = true;
-  $('engineStatus').textContent = 'Анализирую позицию…';
+  setEngineStatus('loading', mode === 'computer' ? 'Компьютер обдумывает ход…' : 'Подбираю подсказку…');
   requestTimer = setTimeout(() => {
-    if (currentSearch) {
-      engineWorker.postMessage('stop');
-      currentSearch = null;
-      $('progressLine').classList.add('hidden');
-      setEngineStatus('ready', 'Stockfish 19 Lite подключён локально');
-      errorBox('Анализ слишком долго не отвечает. Попробуй меньшую глубину.');
-      renderBoard();
-    }
-  }, 65000);
+    if (!currentSearch) return;
+    const failedMode = currentSearch.mode;
+    stopCurrentSearch();
+    setEngineStatus('error', 'Движок не завершил поиск');
+    errorBox(failedMode === 'computer'
+      ? 'Компьютер не успел выбрать ход. Попробуй уменьшить глубину и нажать «Подключить».'
+      : 'Анализ слишком долго не отвечает. Попробуй меньшую глубину.');
+    renderBoard();
+  }, 90000);
   engineWorker.postMessage(`setoption name UCI_LimitStrength value ${elo === 'max' ? 'false' : 'true'}`);
   if (elo !== 'max') engineWorker.postMessage(`setoption name UCI_Elo value ${elo}`);
   engineWorker.postMessage('setoption name MultiPV value 8');
@@ -429,9 +445,11 @@ function uciToMove(uci, sourceGame) {
 function finishSearch(line) {
   if (!currentSearch) return;
   if (requestTimer) clearTimeout(requestTimer);
+  requestTimer = null;
   const search = currentSearch; currentSearch = null;
   $('progressLine').classList.add('hidden');
   setEngineStatus('ready', 'Stockfish 19 Lite подключён локально');
+  if (game.fen() !== search.fen) { renderBoard(); return; }
   const candidates = [...search.candidates.values()]
     .filter(c => c.pv && c.pv.length && (c.cp !== null || c.mate !== null))
     .sort((a, b) => a.multipv - b.multipv)
@@ -447,14 +465,38 @@ function finishSearch(line) {
     if (fallbackMove) candidates.push({ move: fallbackMove, cp: null, mate: null, pv: [uci], features: {}, score: 0, multipv: 1 });
   }
   if (!candidates.length) {
-    errorBox('Движок ответил, но я не смог разобрать ход. Нажми «Подключить» и повтори анализ.');
+    errorBox('Движок ответил, но не вернул допустимый ход. Попробуй подключить его снова.');
     renderBoard(); return;
   }
   rawAnalysisCandidates = candidates.slice();
-  analysisCandidates = chooseByStyle(rawAnalysisCandidates, style);
+  analysisCandidates = chooseByStyle(rawAnalysisCandidates.slice(), style);
   selectedCandidateIndex = 0;
+  if (search.mode === 'computer') {
+    const chosen = analysisCandidates[0];
+    try {
+      const played = game.move({ from: chosen.move.from, to: chosen.move.to, promotion: chosen.move.promotion || 'q' });
+      if (!played) throw new Error('ход оказался недопустимым');
+      lastComputerMove = { candidate: chosen, san: played.san };
+      clearAnalysis();
+      renderBoard();
+      showComputerMoveResult(lastComputerMove);
+      scheduleComputerTurn();
+    } catch (e) {
+      errorBox(`Компьютер выбрал некорректный ход: ${e.message}`);
+      renderBoard();
+    }
+    return;
+  }
   showAnalysisResult();
   renderBoard();
+}
+function showComputerMoveResult(result) {
+  if (!result) return;
+  $('analysisResult').classList.remove('hidden');
+  $('recommendedMove').textContent = result.san;
+  $('recommendedExplanation').textContent = `Ход компьютера · ${explanationFor(result.candidate)} Стиль: ${style.toUpperCase()}.`;
+  $('candidateList').innerHTML = '';
+  $('applyBtn').classList.add('hidden');
 }
 function inspectCandidate(fen, move, pv) {
   const position = new Chess(fen);
@@ -561,7 +603,7 @@ function showAnalysisResult() {
   if (!candidate) return;
   $('analysisResult').classList.remove('hidden');
   $('recommendedMove').textContent = candidate.move.san;
-  $('recommendedExplanation').textContent = explanationFor(candidate);
+  $('recommendedExplanation').textContent = `${explanationFor(candidate)} Это подсказка; ход будет сделан только после нажатия кнопки.`;
   const list = $('candidateList'); list.innerHTML = '';
   analysisCandidates.forEach((c, index) => {
     const button = document.createElement('button');
@@ -571,7 +613,8 @@ function showAnalysisResult() {
     button.addEventListener('click', () => { selectedCandidateIndex = index; showAnalysisResult(); renderBoard(); });
     list.appendChild(button);
   });
-  $('applyBtn').textContent = 'Записать этот ход на доску';
+  $('applyBtn').textContent = 'Сыграть подсказку';
+  $('applyBtn').classList.remove('hidden');
 }
 function applyRecommendation() {
   const candidate = analysisCandidates[selectedCandidateIndex];
@@ -579,13 +622,16 @@ function applyRecommendation() {
   try {
     game.move({ from: candidate.move.from, to: candidate.move.to, promotion: candidate.move.promotion || 'q' });
     afterPositionChange();
-  } catch (e) { errorBox(`Не удалось применить ход: ${e.message}`); }
+  } catch (e) { errorBox(`Не удалось применить подсказку: ${e.message}`); }
 }
 function changePlayerColor(color) {
   if (color === playerColor) return;
-  if (game.history().length && !confirm('Смена цвета начнёт новую партию. Продолжить?')) return;
+  if (game.history().length && !confirm('Смена стороны начнёт новую партию. Продолжить?')) return;
+  stopCurrentSearch();
+  if (computerStartTimer) clearTimeout(computerStartTimer);
   playerColor = color;
   document.querySelectorAll('[data-color]').forEach(btn => btn.classList.toggle('active', btn.dataset.color === color));
+  game = new Chess();
   afterPositionChange();
 }
 function changeStyle(nextStyle) {
@@ -598,12 +644,20 @@ function changeStyle(nextStyle) {
 }
 function resetGame() {
   if (game.history().length && !confirm('Начать новую партию? Текущая история будет очищена.')) return;
-  game = new Chess(); afterPositionChange(); $('moveInput').value = '';
+  stopCurrentSearch();
+  if (computerStartTimer) clearTimeout(computerStartTimer);
+  game = new Chess();
+  afterPositionChange();
 }
 function undoMove() {
-  if (!game.history().length) return;
-  game.undo(); afterPositionChange();
+  stopCurrentSearch();
+  const history = game.history({ verbose: true });
+  const lastPlayerMove = history.map(move => move.color).lastIndexOf(playerColor);
+  if (lastPlayerMove < 0) return;
+  for (let i = history.length - 1; i >= lastPlayerMove; i--) game.undo();
+  afterPositionChange();
 }
+
 
 $('board').addEventListener('pointerdown', beginBoardDrag);
 document.addEventListener('pointermove', event => { if (activeBoardDrag && event.pointerId === activeBoardDrag.pointerId) moveDragGhost(event.clientX, event.clientY); }, { passive: true });
@@ -612,8 +666,6 @@ document.addEventListener('pointercancel', cancelBoardDrag);
 
 $('analyzeBtn').addEventListener('click', startAnalysis);
 $('applyBtn').addEventListener('click', applyRecommendation);
-$('enterMoveBtn').addEventListener('click', inputOpponentMove);
-$('moveInput').addEventListener('keydown', e => { if (e.key === 'Enter') inputOpponentMove(); });
 $('undoBtn').addEventListener('click', undoMove);
 $('resetBtn').addEventListener('click', resetGame);
 $('retryEngine').addEventListener('click', () => startEngine());
@@ -621,7 +673,7 @@ document.querySelectorAll('[data-color]').forEach(btn => btn.addEventListener('c
 document.querySelectorAll('[data-style]').forEach(btn => btn.addEventListener('click', () => changeStyle(btn.dataset.style)));
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js?v=6').catch(() => {});
+  navigator.serviceWorker.register('./sw.js?v=7').catch(() => {});
 }
 renderBoard();
 startEngine();

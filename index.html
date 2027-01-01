@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#111111">
-  <meta name="description" content="Ars Bellorum — шахматный советник с режимами Chaos и Deception.">
+  <meta name="description" content="Ars Bellorum — шахматы против компьютера с режимами Chaos и Deception.">
   <title>Ars Bellorum</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icon-192.png">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <main class="app-shell">
     <header class="masthead">
-      <div class="brand-line"><span class="brand-mark">AB</span><span class="eyebrow">ARS BELLORUM</span><span class="version">v0.5</span></div>
+      <div class="brand-line"><span class="brand-mark">AB</span><span class="eyebrow">ARS BELLORUM</span><span class="version">v0.6</span></div>
       <h1>Искусство сражений</h1>
       <p class="subtitle">Шахматный советник с дурными намерениями.</p>
     </header>
@@ -70,6 +70,17 @@
         </select>
       </div>
 
+      <div class="depth-row strength-row">
+        <div><label for="elo">Сила компьютера</label><div class="hint">Можно ослабить движок или включить максимум.</div></div>
+        <select id="elo" class="select-control">
+          <option value="1320">Начинающий · 1320</option>
+          <option value="1600">Крепкий любитель · 1600</option>
+          <option value="2000" selected>Сильный · 2000</option>
+          <option value="2400">Мастер · 2400</option>
+          <option value="max">Максимальная сила</option>
+        </select>
+      </div>
+
       <div class="opening-box">
         <div class="section-kicker">РАСПОЗНАВАНИЕ ДЕБЮТА</div>
         <div class="opening-name" id="openingName">Пока не распознан</div>
@@ -78,28 +89,18 @@
     </section>
 
     <section class="panel action-panel">
-      <div class="section-kicker">СОВЕТНИК</div>
-      <p class="instruction" id="instruction">Когда соперник сделает ход, отметь его на доске. Затем запусти анализ.</p>
-      <button class="button button-primary" id="analyzeBtn" type="button">Найти мой ход</button>
+      <div class="section-kicker">ХОД КОМПЬЮТЕРА / ПОДСКАЗКА</div>
+      <p class="instruction" id="instruction">После твоего хода компьютер автоматически отвечает. Подсказку можно запросить отдельно.</p>
+      <button class="button button-primary" id="analyzeBtn" type="button">Подсказать ход</button>
       <div class="progress-line hidden" id="progressLine"><span></span></div>
       <div class="analysis-result hidden" id="analysisResult" aria-live="polite">
-        <div class="recommended-label">РЕКОМЕНДУЕМЫЙ ХОД</div>
+        <div class="recommended-label">ПОСЛЕДНИЙ ХОД КОМПЬЮТЕРА / ПОДСКАЗКА</div>
         <div class="recommended-move" id="recommendedMove">—</div>
         <div class="recommended-explanation" id="recommendedExplanation"></div>
         <div class="candidate-list" id="candidateList"></div>
-        <button class="button button-primary button-apply" id="applyBtn" type="button">Записать этот ход на доску</button>
+        <button class="button button-primary button-apply" id="applyBtn" type="button">Сыграть подсказку</button>
       </div>
       <div class="engine-error hidden" id="engineError"></div>
-    </section>
-
-    <section class="panel input-panel">
-      <div class="section-kicker">ВВЕСТИ ХОД СОПЕРНИКА</div>
-      <p class="hint">Можно нажать фигуру и клетку назначения на доске или ввести запись хода вручную.</p>
-      <div class="move-entry">
-        <input id="moveInput" type="text" maxlength="12" autocomplete="off" autocapitalize="off" placeholder="Например: e5 или Nf6">
-        <button class="button button-secondary" id="enterMoveBtn" type="button">Ввести</button>
-      </div>
-      <div class="hint" id="entryHint">Ожидается ход соперника.</div>
     </section>
 
     <section class="panel history-panel">
@@ -109,10 +110,10 @@
 
     <footer>
       <span>ARS BELLORUM</span>
-      <span>Stockfish 19 Lite · Chess.js</span>
-      <p>CHAOS и DECEPTION меняют выбор среди рассмотренных движком ходов. Они не гарантируют победу и не могут достоверно предсказать психологию соперника.</p>
+      <span>Stockfish 19 Lite · Chess.js · Player vs Engine</span>
+      <p>Компьютер автоматически играет выбранную противоположную сторону. CHAOS и DECEPTION меняют выбор среди сильных вариантов движка; победу они не гарантируют.</p>
     </footer>
   </main>
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>

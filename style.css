@@ -17,3 +17,7 @@
 .piece-drag-ghost{position:fixed;z-index:9999;width:min(15vw,66px);height:min(15vw,66px);transform:translate(-50%,-55%);pointer-events:none;opacity:.94;filter:drop-shadow(0 7px 8px #0009)}
 .piece-drag-ghost .piece{width:100%;height:100%}
 @media(min-width:600px){.piece-drag-ghost{width:66px;height:66px}}
+
+/* v0.6: computer turn status */
+.strength-row{margin-top:12px}
+.square{ -webkit-user-select:none; user-select:none}
