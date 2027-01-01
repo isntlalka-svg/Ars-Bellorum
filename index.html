@@ -1,67 +1,129 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#171512">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Ars Bellorum">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
-<title>Ars Bellorum — шахматный помощник</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111">
+  <meta name="description" content="Ars Bellorum — шахматный советник с режимами Chaos и Deception.">
+  <title>Ars Bellorum</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
-<header><div><h1>Ars Bellorum</h1><p>Шахматный помощник · прототип</p></div><span id="engineState" class="state">Движок: подключение…</span></header>
-<main>
-<section class="board-wrap">
-  <div class="board-top"><span id="turnLabel">Ход белых</span><span id="eval">Оценка: —</span></div>
-  <div id="board" class="board" aria-label="Шахматная доска"></div>
-  <div class="board-actions">
-    <button id="undo">← Назад</button><button id="reset" class="secondary">Новая партия</button>
-  </div>
-</section>
-<section class="panel">
-  <h2>Ход и анализ</h2>
-  <p class="hint">Выбери фигуру и клетку назначения. Чтобы внести ход друга, просто сделай его на доске — затем запроси ответ движка.</p>
-  <div class="controls">
-    <label>Сила игры (ориентировочный Elo)
-      <select id="elo">
-        <option value="400">400</option><option value="800">800</option><option value="1200" selected>1200</option><option value="1600">1600</option><option value="2000">2000</option><option value="2400">2400</option><option value="2800">Максимальная</option>
-      </select>
-    </label>
-    <label>Стиль
-      <select id="style">
-        <option value="balanced">Сбалансированный</option>
-        <option value="aggressive">Атакующий</option>
-        <option value="sacrificial">Искать жертвы</option>
-      </select>
-    </label>
-    <label>Глубина анализа
-      <select id="depth"><option value="8">Быстро</option><option value="12" selected>Обычно</option><option value="16">Глубже</option><option value="20">Максимум (медленно)</option></select>
-    </label>
-  </div>
-  <button id="suggest" class="primary">Найти ход движка</button>
-  <div id="recommendation" class="recommend">Ожидаю позицию.</div>
-  <div class="line-box"><h3>История ходов</h3><div id="moves">Партия ещё не началась.</div></div>
-  <div class="line-box"><h3>Нестандартные дебюты</h3>
-    <select id="opening">
-      <option value="">Выбрать дебют…</option>
-      <option value="bongcloud">Bongcloud Attack</option>
-      <option value="grob">Grob's Attack</option>
-      <option value="englund">Englund Gambit</option>
-      <option value="stafford">Stafford Gambit</option>
-      <option value="halloween">Halloween Gambit</option>
-      <option value="muzio">Muzio Gambit</option>
-      <option value="cochrane">Cochrane Gambit</option>
-    </select>
-    <p id="openingInfo" class="hint">Выбор покажет стартовую идею. Ходы можно разыграть вручную.</p>
-  </div>
-  <p class="footnote">Прототип использует внешние библиотеки chess.js и Stockfish. Для первого запуска нужен интернет. Сила Elo приблизительная: это настройка поведения движка, а не точная сертификация рейтинга.</p>
-</section>
-</main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-<script src="app.js"></script>
+  <main class="app-shell">
+    <header class="masthead">
+      <div class="brand-line"><span class="brand-mark">AB</span><span class="eyebrow">ARS BELLORUM</span><span class="version">v0.3</span></div>
+      <h1>Искусство сражений</h1>
+      <p class="subtitle">Шахматный советник с дурными намерениями.</p>
+    </header>
+
+    <section class="status-strip" aria-live="polite">
+      <span class="status-dot" id="engineDot"></span>
+      <span id="engineStatus">Движок не запущен</span>
+      <button class="text-button" id="retryEngine" type="button">Подключить</button>
+    </section>
+
+    <section class="board-panel panel">
+      <div class="board-heading">
+        <div><div class="section-kicker">ТЕКУЩАЯ ПОЗИЦИЯ</div><div class="turn-label" id="turnLabel">Ваш ход — можно анализировать</div></div>
+        <div class="move-counter" id="moveCounter">Ход 1</div>
+      </div>
+      <div class="board-wrap">
+        <div class="board" id="board" role="grid" aria-label="Шахматная доска"></div>
+      </div>
+      <div class="board-legend"><span id="orientationLabel">Вы играете белыми</span><span id="checkLabel"></span></div>
+      <div class="board-actions">
+        <button class="button button-quiet" id="undoBtn" type="button">Отменить ход</button>
+        <button class="button button-quiet" id="resetBtn" type="button">Новая партия</button>
+      </div>
+    </section>
+
+    <section class="panel controls-panel">
+      <div class="section-kicker">ВАША СТОРОНА</div>
+      <div class="segmented" role="group" aria-label="Цвет ваших фигур">
+        <button class="segment active" data-color="w" type="button">Белые</button>
+        <button class="segment" data-color="b" type="button">Чёрные</button>
+      </div>
+
+      <div class="section-kicker style-kicker">ХАРАКТЕР ИГРЫ</div>
+      <div class="style-grid" role="group" aria-label="Стиль игры">
+        <button class="style-card active" data-style="chaos" type="button">
+          <span class="style-symbol">♛</span>
+          <span class="style-name">CHAOS</span>
+          <span class="style-description">Безумие, риск, неожиданные жертвы.</span>
+        </button>
+        <button class="style-card" data-style="deception" type="button">
+          <span class="style-symbol">♟</span>
+          <span class="style-name">DECEPTION</span>
+          <span class="style-description">Приманки, скрытые угрозы, контршансы.</span>
+        </button>
+      </div>
+
+      <div class="depth-row">
+        <div><label for="depth">Глубина анализа</label><div class="hint">Выше — дольше, обычно точнее.</div></div>
+        <select id="depth" class="select-control">
+          <option value="8">Быстро · 8</option>
+          <option value="10" selected>Обычно · 10</option>
+          <option value="12">Глубоко · 12</option>
+          <option value="14">Долго · 14</option>
+        </select>
+      </div>
+      <div class="depth-row">
+        <div><label for="elo">Целевая сила движка</label><div class="hint">Ориентир Elo, не точная гарантия рейтинга.</div></div>
+        <select id="elo" class="select-control">
+          <option value="max" selected>Максимальная</option>
+          <option value="2800">2800 Elo</option>
+          <option value="2400">2400 Elo</option>
+          <option value="2000">2000 Elo</option>
+          <option value="1600">1600 Elo</option>
+          <option value="1320">1320 Elo</option>
+        </select>
+      </div>
+
+      <div class="opening-box">
+        <div class="section-kicker">РАСПОЗНАВАНИЕ ДЕБЮТА</div>
+        <div class="opening-name" id="openingName">Пока не распознан</div>
+        <div class="hint" id="openingHint">Буду определять дебют автоматически по сыгранным ходам.</div>
+      </div>
+    </section>
+
+    <section class="panel action-panel">
+      <div class="section-kicker">СОВЕТНИК</div>
+      <p class="instruction" id="instruction">Когда соперник сделает ход, отметь его на доске. Затем запусти анализ.</p>
+      <button class="button button-primary" id="analyzeBtn" type="button">Найти мой ход</button>
+      <div class="progress-line hidden" id="progressLine"><span></span></div>
+      <div class="analysis-result hidden" id="analysisResult" aria-live="polite">
+        <div class="recommended-label">РЕКОМЕНДУЕМЫЙ ХОД</div>
+        <div class="recommended-move" id="recommendedMove">—</div>
+        <div class="recommended-explanation" id="recommendedExplanation"></div>
+        <div class="candidate-list" id="candidateList"></div>
+        <button class="button button-primary button-apply" id="applyBtn" type="button">Записать этот ход на доску</button>
+      </div>
+      <div class="engine-error hidden" id="engineError"></div>
+    </section>
+
+    <section class="panel input-panel">
+      <div class="section-kicker">ВВЕСТИ ХОД СОПЕРНИКА</div>
+      <p class="hint">Можно нажать фигуру и клетку назначения на доске или ввести запись хода вручную.</p>
+      <div class="move-entry">
+        <input id="moveInput" type="text" maxlength="12" autocomplete="off" autocapitalize="off" placeholder="Например: e5 или Nf6">
+        <button class="button button-secondary" id="enterMoveBtn" type="button">Ввести</button>
+      </div>
+      <div class="hint" id="entryHint">Ожидается ход соперника.</div>
+    </section>
+
+    <section class="panel history-panel">
+      <div class="section-kicker">ИСТОРИЯ ПАРТИИ</div>
+      <div id="historyList" class="history-list">Пока ходов нет.</div>
+    </section>
+
+    <footer>
+      <span>ARS BELLORUM</span>
+      <span>Stockfish 19 Lite · Chess.js</span>
+      <p>CHAOS и DECEPTION меняют выбор среди рассмотренных движком ходов. Они не гарантируют победу и не могут достоверно предсказать психологию соперника.</p>
+    </footer>
+  </main>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

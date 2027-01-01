@@ -1,99 +1,540 @@
-const game = new Chess();
-const boardEl = document.getElementById('board');
-const recEl = document.getElementById('recommendation');
-const stateEl = document.getElementById('engineState');
-const moveEl = document.getElementById('moves');
-const evalEl = document.getElementById('eval');
-const turnEl = document.getElementById('turnLabel');
-const glyph = {wk:'♔',wq:'♕',wr:'♖',wb:'♗',wn:'♘',wp:'♙',bk:'♚',bq:'♛',br:'♜',bb:'♝',bn:'♞',bp:'♟'};
-let selected=null, legalTargets=[], bestMove=null, engine=null, engineReady=false, thinking=false;
-const files='abcdefgh';
-function squareName(i){return files[i%8]+(8-Math.floor(i/8));}
-function render(){
-  boardEl.innerHTML='';
-  const board=game.board();
-  for(let r=0;r<8;r++) for(let c=0;c<8;c++){
-    const sq=squareName(r*8+c), piece=board[r][c], el=document.createElement('button');
-    el.className='square '+((r+c)%2?'dark':'light');
-    if(selected===sq)el.classList.add('selected');
-    if(legalTargets.includes(sq))el.classList.add(piece?'capture':'target');
-    if(bestMove && (bestMove.from===sq||bestMove.to===sq))el.classList.add('suggested');
-    if(piece)el.textContent=glyph[piece.color+piece.type];
-    if(c===0){const co=document.createElement('span');co.className='coord';co.textContent=8-r;el.append(co);}
-    if(r===7){const co=document.createElement('span');co.className='coord';co.style.left='auto';co.style.right='3px';co.style.top='auto';co.style.bottom='2px';co.textContent=files[c];el.append(co);}
-    el.addEventListener('click',()=>onSquare(sq));boardEl.append(el);
+const $ = (id) => document.getElementById(id);
+let Chess;
+try {
+  ({ Chess } = await import('https://cdn.jsdelivr.net/npm/chess.js@1.4.0/dist/esm/chess.js'));
+} catch (primaryError) {
+  try {
+    ({ Chess } = await import('https://unpkg.com/chess.js@1.4.0/dist/esm/chess.js'));
+  } catch (fallbackError) {
+    document.body.innerHTML = '<main style="max-width:600px;margin:40px auto;padding:20px;color:#eee;font:16px system-ui"><h1>Ars Bellorum</h1><p>Не удалось загрузить шахматную библиотеку. Проверь подключение к интернету и обнови страницу.</p><p style="color:#aaa;font-size:12px">' + String(fallbackError.message || fallbackError) + '</p></main>';
+    throw fallbackError;
   }
-  turnEl.textContent=game.turn()==='w'?'Ход белых':'Ход чёрных';
-  const hist=game.history();
-  moveEl.textContent=hist.length?hist.map((m,i)=>(i%2===0?`${Math.floor(i/2)+1}. `:'')+m).join(' '):'Партия ещё не началась.';
-  if(game.in_checkmate())turnEl.textContent='Мат';
-  else if(game.in_draw())turnEl.textContent='Ничья';
 }
-function onSquare(sq){
-  bestMove=null;
-  if(selected){
-    const move=game.move({from:selected,to:sq,promotion:'q'});
-    if(move){selected=null;legalTargets=[];recEl.textContent=`Сыграно: ${move.san}. Теперь можно запросить ответ движка.`;render();return;}
+const FILES = 'abcdefgh';
+const VALUES = { p: 1, n: 3, b: 3.2, r: 5, q: 9, k: 100 };
+const SYMBOLS = {
+  w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+  b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+};
+const OPENINGS = [
+  ['Сицилианская защита', 'e4 c5'],
+  ['Французская защита', 'e4 e6'],
+  ['Защита Каро — Канн', 'e4 c6'],
+  ['Скандинавская защита', 'e4 d5'],
+  ['Защита Алехина', 'e4 Nf6'],
+  ['Защита Пирца', 'e4 d6'],
+  ['Современная защита', 'e4 g6'],
+  ['Королевский гамбит', 'e4 e5 f4'],
+  ['Венская партия', 'e4 e5 Nc3'],
+  ['Шотландская партия', 'e4 e5 Nf3 Nc6 d4'],
+  ['Русская партия (защита Петрова)', 'e4 e5 Nf3 Nf6'],
+  ['Итальянская партия', 'e4 e5 Nf3 Nc6 Bc4'],
+  ['Гамбит Эванса', 'e4 e5 Nf3 Nc6 Bc4 Bc5 b4'],
+  ['Испанская партия', 'e4 e5 Nf3 Nc6 Bb5'],
+  ['Четыре коня', 'e4 e5 Nf3 Nc6 Nc3 Nf6'],
+  ['Дебют четырёх коней: вариант Рубинштейна', 'e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5'],
+  ['Старый индийский дебют', 'e4 e5 Nf3 Nc6 d3'],
+  ['Защита Найдорфа', 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6'],
+  ['Сицилианская защита: дракон', 'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6'],
+  ['Сицилианская защита: вариант Свешникова', 'e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5'],
+  ['Защита Грюнфельда', 'd4 Nf6 c4 g6 Nc3 d5'],
+  ['Нимцовичевская защита', 'e4 Nc6'],
+  ['Голландская защита', 'd4 f5'],
+  ['Ферзевый гамбит', 'd4 d5 c4'],
+  ['Принятый ферзевый гамбит', 'd4 d5 c4 dxc4'],
+  ['Славянская защита', 'd4 d5 c4 c6'],
+  ['Защита Чигорина', 'd4 d5 c4 Nc6'],
+  ['Будапештский гамбит', 'd4 Nf6 c4 e5'],
+  ['Староиндийская защита', 'd4 Nf6 c4 g6 Nc3 Bg7'],
+  ['Нимцо-индийская защита', 'd4 Nf6 c4 e6 Nc3 Bb4'],
+  ['Защита Грюнфельда', 'd4 Nf6 c4 g6 Nc3 d5'],
+  ['Каталонское начало', 'd4 Nf6 c4 e6 g3'],
+  ['Лондонская система', 'd4 d5 Bf4'],
+  ['Английское начало', 'c4'],
+  ['Дебют Рети', 'Nf3 d5 c4'],
+  ['Дебют Берда', 'f4 d5'],
+  ['Система Колле', 'd4 d5 Nf3 Nf6 e3'],
+  ['Система Стоуна — Уолла', 'd4 d5 e3 Nf6 f4']
+].map(([name, moves]) => ({ name, moves: moves.split(' ').map(normalizeSan) }));
+
+let game = new Chess();
+let playerColor = 'w';
+let style = 'chaos';
+let selectedSquare = null;
+let selectedLegal = [];
+let analysisCandidates = [];
+let rawAnalysisCandidates = [];
+let selectedCandidateIndex = 0;
+let engineWorker = null;
+let engineReady = false;
+let engineMirrorIndex = 0;
+let engineTimer = null;
+let requestTimer = null;
+let currentSearch = null;
+let engineBootAttempt = 0;
+let lastEngineInfo = '';
+
+function normalizeSan(san) { return String(san).replace(/[+#?!]+/g, '').replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O'); }
+function setEngineStatus(state, message) {
+  $('engineDot').className = `status-dot ${state}`;
+  $('engineStatus').textContent = message;
+}
+function errorBox(message) { $('engineError').textContent = message; $('engineError').classList.remove('hidden'); }
+function clearError() { $('engineError').classList.add('hidden'); $('engineError').textContent = ''; }
+function myTurn() { return game.turn() === playerColor; }
+function gameOverText() {
+  if (game.isCheckmate()) return `Мат. Победили ${game.turn() === 'w' ? 'чёрные' : 'белые'}.`;
+  if (game.isStalemate()) return 'Пат. Ничья.';
+  if (game.isThreefoldRepetition()) return 'Троекратное повторение. Ничья.';
+  if (game.isInsufficientMaterial()) return 'Недостаточно материала. Ничья.';
+  if (game.isDraw()) return 'Ничья.';
+  return '';
+}
+function currentTurnText() {
+  const over = gameOverText();
+  if (over) return over;
+  if (myTurn()) return game.isCheck() ? 'Ваш ход — король под шахом' : 'Ваш ход — можно анализировать';
+  return game.isCheck() ? 'Соперник под шахом — внеси его ход' : 'Ход соперника — отметь его ход';
+}
+function renderBoard() {
+  const boardElement = $('board');
+  boardElement.innerHTML = '';
+  const matrix = game.board();
+  const verboseHistory = game.history({ verbose: true });
+  const lastMove = verboseHistory[verboseHistory.length - 1];
+  const lastFrom = lastMove && lastMove.from;
+  const lastTo = lastMove && lastMove.to;
+  const recommended = analysisCandidates[selectedCandidateIndex];
+  const recommendedFrom = recommended && recommended.move.from;
+  const recommendedTo = recommended && recommended.move.to;
+  for (let screenRank = 0; screenRank < 8; screenRank++) {
+    for (let screenFile = 0; screenFile < 8; screenFile++) {
+      const rank = playerColor === 'w' ? 7 - screenRank : screenRank;
+      const file = playerColor === 'w' ? screenFile : 7 - screenFile;
+      const squareName = `${FILES[file]}${rank + 1}`;
+      const piece = matrix[7 - rank][file];
+      const light = (file + rank) % 2 === 1;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = `square ${light ? 'light' : 'dark'}`;
+      button.dataset.square = squareName;
+      button.setAttribute('role', 'gridcell');
+      button.setAttribute('aria-label', `${squareName}${piece ? ` ${piece.color === 'w' ? 'белая' : 'чёрная'} ${piece.type}` : ''}`);
+      if (squareName === lastFrom || squareName === lastTo) button.classList.add('last-move');
+      if (squareName === selectedSquare) button.classList.add('selected');
+      const legalMove = selectedLegal.find(move => move.to === squareName);
+      if (legalMove) button.classList.add('legal', legalMove.captured ? 'capture' : 'quiet');
+      if (squareName === recommendedFrom) button.classList.add('recommended-from');
+      if (squareName === recommendedTo) button.classList.add('recommended-to');
+      if ((playerColor === 'w' && screenRank === 7) || (playerColor === 'b' && screenRank === 7)) {
+        const coord = document.createElement('span'); coord.className = 'coord'; coord.textContent = FILES[file]; button.appendChild(coord);
+      } else if ((playerColor === 'w' && screenFile === 0) || (playerColor === 'b' && screenFile === 0)) {
+        const coord = document.createElement('span'); coord.className = 'coord'; coord.textContent = String(rank + 1); button.appendChild(coord);
+      }
+      if (piece) {
+        const glyph = document.createElement('span');
+        glyph.className = `piece ${piece.color === 'w' ? 'white' : 'black'}`;
+        glyph.textContent = SYMBOLS[piece.color][piece.type];
+        button.appendChild(glyph);
+      }
+      button.addEventListener('click', () => onSquareClick(squareName));
+      boardElement.appendChild(button);
+    }
   }
-  const p=game.get(sq);
-  if(p&&p.color===game.turn()){
-    selected=sq;legalTargets=game.moves({square:sq,verbose:true}).map(m=>m.to);
-  }else{selected=null;legalTargets=[];}
-  render();
+  $('turnLabel').textContent = currentTurnText();
+  $('moveCounter').textContent = `Ход ${game.moveNumber()}`;
+  $('orientationLabel').textContent = `Вы играете ${playerColor === 'w' ? 'белыми' : 'чёрными'}`;
+  $('checkLabel').textContent = game.isCheck() ? 'ШАХ' : '';
+  $('instruction').textContent = gameOverText() || (myTurn() ? 'Твой ход. Запусти анализ, выбери рекомендацию и запиши её на доску.' : 'Соперник ходит. Отметь его фигуру и клетку назначения на доске.');
+  $('entryHint').textContent = gameOverText() || (myTurn() ? 'Сейчас твой ход — вводить нечего.' : 'Ожидается ход соперника.');
+  $('analyzeBtn').disabled = !myTurn() || !!gameOverText() || !engineReady || !!currentSearch;
+  $('enterMoveBtn').disabled = myTurn() || !!gameOverText();
+  $('moveInput').disabled = myTurn() || !!gameOverText();
+  $('undoBtn').disabled = verboseHistory.length === 0;
+  renderOpening();
+  renderHistory();
 }
-function initEngine(){
-  try{
-    const url='https://cdn.jsdelivr.net/npm/stockfish@16.0.0/stockfish.js';
-    const blob=new Blob([`importScripts("${url}");`],{type:'application/javascript'});
-    engine=new Worker(URL.createObjectURL(blob));
-    engine.onmessage=e=>{
-      const msg=String(e.data);
-      if(msg==='uciok'){engine.postMessage('isready');}
-      if(msg==='readyok'){engineReady=true;stateEl.textContent='Движок: готов';}
-      if(msg.startsWith('info ')&&msg.includes(' score ')){
-        const m=msg.match(/score (cp|mate) (-?\\d+)/);
-        if(m)evalEl.textContent='Оценка: '+(m[1]==='mate'?'мат '+m[2]:(Number(m[2])/100).toFixed(2));
-      }
-      if(msg.startsWith('bestmove ')){
-        thinking=false;const u=msg.split(/\\s+/)[1];
-        if(u&&u!=='(none)'){
-          bestMove={from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]};
-          recEl.textContent=`Рекомендация: ${bestMove.from} → ${bestMove.to}${bestMove.promotion?'='+bestMove.promotion:''}. Нажми на подсвеченные клетки, чтобы сыграть ход.`;
-          render();
-        }else recEl.textContent='В этой позиции нет доступного хода.';
-      }
-    };
-    engine.onerror=()=>{stateEl.textContent='Движок: ошибка загрузки';recEl.textContent='Не удалось загрузить Stockfish. Проверь интернет или попробуй открыть приложение позже.';};
-    engine.postMessage('uci');
-  }catch(err){stateEl.textContent='Движок: недоступен';}
+function onSquareClick(square) {
+  if (myTurn() || gameOverText()) return;
+  const piece = game.get(square);
+  if (selectedSquare) {
+    const move = selectedLegal.find(m => m.to === square);
+    if (move) { makeOpponentMove(move); return; }
+  }
+  if (piece && piece.color === game.turn()) {
+    selectedSquare = square;
+    selectedLegal = game.moves({ square, verbose: true });
+  } else {
+    selectedSquare = null;
+    selectedLegal = [];
+  }
+  renderBoard();
 }
-document.getElementById('suggest').onclick=()=>{
-  if(!engineReady||thinking){recEl.textContent='Движок ещё загружается или уже считает.';return;}
-  if(game.game_over()){recEl.textContent='Партия завершена.';return;}
-  const elo=Number(document.getElementById('elo').value), depth=Number(document.getElementById('depth').value), style=document.getElementById('style').value;
-  let skill=Math.max(0,Math.min(20,Math.round((elo-400)/120)));
-  if(elo===2800)skill=20;
-  engine.postMessage('stop');engine.postMessage('setoption name UCI_LimitStrength value true');engine.postMessage('setoption name UCI_Elo value '+Math.max(1320,Math.min(3190,elo)));
-  engine.postMessage('setoption name Skill Level value '+skill);
-  if(style==='aggressive')engine.postMessage('setoption name Contempt value 20');
-  else engine.postMessage('setoption name Contempt value 0');
-  engine.postMessage('position fen '+game.fen());
-  thinking=true;recEl.textContent='Движок анализирует позицию…';
-  engine.postMessage('go depth '+depth);
-};
-document.getElementById('undo').onclick=()=>{game.undo();selected=null;legalTargets=[];bestMove=null;recEl.textContent='Последний ход отменён.';render();};
-document.getElementById('reset').onclick=()=>{game.reset();selected=null;legalTargets=[];bestMove=null;evalEl.textContent='Оценка: —';recEl.textContent='Новая партия.';render();};
-document.getElementById('opening').onchange=e=>{
- const data={
- bongcloud:['1. e4 e5 2. Ke2','Король выходит в центр уже на втором ходу.'],
- grob:['1. g4','Ранний фланговый толчок. Рискованно и необычно.'],
- englund:['1. d4 e5','Чёрные жертвуют пешку ради активности.'],
- stafford:['1. e4 e5 2. Nf3 Nf6 3. Nxe5 Nc6','Агрессивный гамбит в русской партии.'],
- halloween:['1. e4 e5 2. Nf3 Nc6 3. Nc3 Nf6 4. Nxe5','Жертва коня ради пешечного центра.'],
- muzio:['1. e4 e5 2. f4 exf4 3. Nf3 g5 4. Bc4 g4 5. O-O','Одна из наиболее резких линий королевского гамбита.'],
- cochrane:['1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. Nxe5','Жертва коня в русской партии ради атаки.']
- };
- const d=data[e.target.value];document.getElementById('openingInfo').textContent=d?d[0]+' — '+d[1]:'Выбери дебют, чтобы увидеть его идею.';
-};
-render();initEngine();
-if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+function clearAnalysis() {
+  analysisCandidates = [];
+  rawAnalysisCandidates = [];
+  selectedCandidateIndex = 0;
+  $('analysisResult').classList.add('hidden');
+  $('candidateList').innerHTML = '';
+}
+function afterPositionChange() {
+  clearAnalysis(); clearError();
+  selectedSquare = null; selectedLegal = [];
+  renderBoard();
+}
+function makeOpponentMove(move) {
+  try {
+    const made = game.move({ from: move.from, to: move.to, promotion: move.promotion || 'q' });
+    if (!made) return;
+    afterPositionChange();
+  } catch (e) { errorBox(`Не удалось записать ход: ${e.message}`); }
+}
+function inputOpponentMove() {
+  if (myTurn()) return;
+  const raw = $('moveInput').value.trim();
+  if (!raw) return;
+  try {
+    const made = game.move(raw);
+    $('moveInput').value = '';
+    afterPositionChange();
+    $('entryHint').textContent = `Записан ход: ${made.san}`;
+  } catch (e) {
+    $('entryHint').textContent = 'Не распознал ход. Введи SAN (например, Nf6), UCI (g8f6) или отметь ход на доске.';
+  }
+}
+function renderHistory() {
+  const history = game.history();
+  if (!history.length) { $('historyList').textContent = 'Пока ходов нет.'; return; }
+  let html = '';
+  for (let i = 0; i < history.length; i += 2) {
+    const white = history[i] || '';
+    const black = history[i + 1] || '';
+    html += `<span class="history-pair"><strong>${Math.floor(i / 2) + 1}.</strong> ${escapeHtml(white)} ${escapeHtml(black)}</span>`;
+  }
+  $('historyList').innerHTML = html;
+}
+function escapeHtml(value) { return String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function renderOpening() {
+  const hist = game.history().map(normalizeSan);
+  let best = null;
+  for (const opening of OPENINGS) {
+    if (opening.moves.length > hist.length) continue;
+    const prefixMatches = opening.moves.every((move, i) => move === hist[i]);
+    if (prefixMatches && (!best || opening.moves.length > best.moves.length)) best = opening;
+  }
+  $('openingName').textContent = best ? best.name : 'Пока не распознан';
+  $('openingHint').textContent = best
+    ? `Совпадение по первым ${best.moves.length} полуходам. Название уточняется по мере развития партии.`
+    : 'Дебют определяется автоматически по последовательности ходов. Ничего выбирать не нужно.';
+}
+
+function startEngine(mirrorIndex = 0) {
+  engineBootAttempt++;
+  const attemptId = engineBootAttempt;
+  engineMirrorIndex = mirrorIndex;
+  engineReady = false;
+  clearError();
+  if (engineWorker) { try { engineWorker.terminate(); } catch (_) {} }
+  if (engineTimer) clearTimeout(engineTimer);
+  setEngineStatus('loading', mirrorIndex === 0 ? 'Загружаю Stockfish 19 Lite…' : 'Пробую резервный источник движка…');
+  renderBoard();
+  try {
+    engineWorker = new Worker(`./engine-worker.js?mirror=${mirrorIndex === 0 ? 'jsdelivr' : 'unpkg'}&v=3`);
+  } catch (e) {
+    engineFailure(`Браузер не смог создать Worker: ${e.message}`);
+    return;
+  }
+  engineWorker.onmessage = (event) => {
+    if (attemptId !== engineBootAttempt) return;
+    const line = typeof event.data === 'string' ? event.data : String(event.data ?? '');
+    if (line.startsWith('ENGINE_IMPORT_ERROR') || line.startsWith('ENGINE_ABORT')) {
+      if (mirrorIndex === 0) { startEngine(1); return; }
+      engineFailure(`Stockfish не загрузился: ${line}`); return;
+    }
+    handleEngineLine(line);
+  };
+  engineWorker.onerror = (event) => {
+    if (attemptId !== engineBootAttempt) return;
+    if (mirrorIndex === 0) { startEngine(1); return; }
+    engineFailure(`Ошибка Worker: ${event.message || 'неизвестная ошибка'}`);
+  };
+  engineTimer = setTimeout(() => {
+    if (!engineReady && attemptId === engineBootAttempt) {
+      if (mirrorIndex === 0) startEngine(1);
+      else engineFailure('Движок не ответил. Проверь соединение и нажми «Подключить» ещё раз.');
+    }
+  }, 18000);
+}
+function engineFailure(message) {
+  engineReady = false;
+  currentSearch = null;
+  if (engineTimer) clearTimeout(engineTimer);
+  if (requestTimer) clearTimeout(requestTimer);
+  setEngineStatus('error', 'Ошибка подключения движка');
+  $('progressLine').classList.add('hidden');
+  $('analyzeBtn').disabled = true;
+  errorBox(`${message} Если ошибка повторится, пришли мне этот текст и скриншот.`);
+  renderBoard();
+}
+function handleEngineLine(line) {
+  if (line === 'uciok') {
+    engineWorker.postMessage('setoption name Threads value 1');
+    engineWorker.postMessage('setoption name MultiPV value 8');
+    engineWorker.postMessage('isready');
+    return;
+  }
+  if (line === 'readyok') {
+    engineReady = true;
+    if (engineTimer) clearTimeout(engineTimer);
+    setEngineStatus('ready', 'Stockfish 19 Lite подключён');
+    clearError(); renderBoard(); return;
+  }
+  if (line.startsWith('info ')) {
+    lastEngineInfo = line;
+    if (!currentSearch) return;
+    const parsed = parseInfoLine(line);
+    if (parsed) {
+      const existing = currentSearch.candidates.get(parsed.multipv);
+      if (!existing || parsed.depth >= existing.depth) currentSearch.candidates.set(parsed.multipv, parsed);
+      $('engineStatus').textContent = `Анализирую позицию · глубина ${parsed.depth || '…'}`;
+    }
+    return;
+  }
+  if (line.startsWith('bestmove ')) finishSearch(line);
+}
+function parseInfoLine(line) {
+  const depth = Number((line.match(/\bdepth (\d+)/) || [])[1] || 0);
+  const multipv = Number((line.match(/\bmultipv (\d+)/) || [])[1] || 1);
+  const cpMatch = line.match(/\bscore cp (-?\d+)/);
+  const mateMatch = line.match(/\bscore mate (-?\d+)/);
+  const pv = (line.match(/\bpv (.+)$/) || [])[1];
+  if (!pv) return null;
+  return { depth, multipv, cp: cpMatch ? Number(cpMatch[1]) : null, mate: mateMatch ? Number(mateMatch[1]) : null, pv: pv.trim().split(/\s+/) };
+}
+function startAnalysis() {
+  if (!engineReady || !myTurn() || gameOverText() || currentSearch) return;
+  clearError(); clearAnalysis();
+  const depth = Number($('depth').value);
+  const elo = $('elo').value;
+  const fen = game.fen();
+  currentSearch = { fen, depth, candidates: new Map(), started: Date.now() };
+  $('progressLine').classList.remove('hidden');
+  $('analyzeBtn').disabled = true;
+  $('engineStatus').textContent = 'Анализирую позицию…';
+  requestTimer = setTimeout(() => {
+    if (currentSearch) {
+      engineWorker.postMessage('stop');
+      currentSearch = null;
+      $('progressLine').classList.add('hidden');
+      setEngineStatus('ready', 'Stockfish 19 Lite подключён');
+      errorBox('Анализ слишком долго не отвечает. Попробуй меньшую глубину.');
+      renderBoard();
+    }
+  }, 65000);
+  engineWorker.postMessage(`setoption name UCI_LimitStrength value ${elo === 'max' ? 'false' : 'true'}`);
+  if (elo !== 'max') engineWorker.postMessage(`setoption name UCI_Elo value ${elo}`);
+  engineWorker.postMessage('setoption name MultiPV value 8');
+  engineWorker.postMessage(`position fen ${fen}`);
+  engineWorker.postMessage(`go depth ${depth}`);
+}
+function uciToMove(uci, sourceGame) {
+  if (!uci || uci.length < 4) return null;
+  const from = uci.slice(0, 2), to = uci.slice(2, 4), promotion = uci[4] || 'q';
+  const legal = sourceGame.moves({ verbose: true }).find(m => m.from === from && m.to === to && (!m.promotion || m.promotion === promotion));
+  if (!legal) return null;
+  return { from, to, promotion: legal.promotion || promotion, san: legal.san, captured: legal.captured, piece: legal.piece, flags: legal.flags };
+}
+function finishSearch(line) {
+  if (!currentSearch) return;
+  if (requestTimer) clearTimeout(requestTimer);
+  const search = currentSearch; currentSearch = null;
+  $('progressLine').classList.add('hidden');
+  setEngineStatus('ready', 'Stockfish 19 Lite подключён');
+  const candidates = [...search.candidates.values()]
+    .filter(c => c.pv && c.pv.length && (c.cp !== null || c.mate !== null))
+    .sort((a, b) => a.multipv - b.multipv)
+    .map(info => {
+      const move = uciToMove(info.pv[0], new Chess(search.fen));
+      if (!move) return null;
+      const features = inspectCandidate(search.fen, move, info.pv);
+      return { ...info, move, features, score: info.mate !== null ? (info.mate > 0 ? 50000 - info.mate * 100 : -50000 - info.mate * 100) : info.cp };
+    }).filter(Boolean);
+  if (!candidates.length) {
+    const uci = (line.match(/^bestmove\s+(\S+)/) || [])[1];
+    const fallbackMove = uciToMove(uci, new Chess(search.fen));
+    if (fallbackMove) candidates.push({ move: fallbackMove, cp: null, mate: null, pv: [uci], features: {}, score: 0, multipv: 1 });
+  }
+  if (!candidates.length) {
+    errorBox('Движок ответил, но я не смог разобрать ход. Нажми «Подключить» и повтори анализ.');
+    renderBoard(); return;
+  }
+  rawAnalysisCandidates = candidates.slice();
+  analysisCandidates = chooseByStyle(rawAnalysisCandidates, style);
+  selectedCandidateIndex = 0;
+  showAnalysisResult();
+  renderBoard();
+}
+function inspectCandidate(fen, move, pv) {
+  const position = new Chess(fen);
+  let made;
+  try { made = position.move({ from: move.from, to: move.to, promotion: move.promotion || 'q' }); } catch (_) { return {}; }
+  const check = position.isCheck();
+  const mate = position.isCheckmate();
+  const replies = position.moves({ verbose: true });
+  const capturesOnDestination = replies.filter(reply => reply.to === move.to && !!reply.captured);
+  const hangingValue = capturesOnDestination.length ? (VALUES[position.get(move.to)?.type || 'p'] || 1) : 0;
+  const availableCaptures = replies.filter(reply => !!reply.captured);
+  let pvTrap = 0, pvCaptureBait = false, pvCounter = false;
+  if (pv.length >= 3) {
+    const lineGame = new Chess(fen);
+    try {
+      lineGame.move({ from: move.from, to: move.to, promotion: move.promotion || 'q' });
+      const opponentReply = lineGame.move({ from: pv[1].slice(0, 2), to: pv[1].slice(2, 4), promotion: pv[1][4] || 'q' });
+      if (opponentReply && opponentReply.captured) {
+        pvCaptureBait = true;
+        const counter = lineGame.move({ from: pv[2].slice(0, 2), to: pv[2].slice(2, 4), promotion: pv[2][4] || 'q' });
+        if (counter) {
+          pvCounter = lineGame.isCheck() || !!counter.captured || lineGame.isCheckmate();
+          if (lineGame.isCheckmate()) pvTrap = 5;
+          else if (lineGame.isCheck()) pvTrap = 2.4;
+          else if (counter.captured) pvTrap = Math.max(1.2, (VALUES[counter.captured] || 1) * 0.55);
+        }
+      }
+    } catch (_) { /* a truncated PV is not a fatal error */ }
+  }
+  return {
+    givesCheck: check,
+    givesMate: mate,
+    hangingValue,
+    hanging: hangingValue > 0,
+    baitCaptures: availableCaptures.length,
+    baitValue: availableCaptures.reduce((sum, m) => sum + (VALUES[m.captured] || 0), 0),
+    pvCaptureBait, pvCounter, pvTrap,
+    isCapture: !!made.captured,
+    capturedValue: VALUES[made.captured] || 0,
+    isCastle: String(made.flags).includes('k') || String(made.flags).includes('q'),
+    isPromotion: !!made.promotion,
+    lowMaterial: position.board().flat().filter(Boolean).length <= 10
+  };
+}
+function chooseByStyle(candidates, currentStyle) {
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0].score;
+  const pool = candidates.filter(c => best - c.score <= (currentStyle === 'chaos' ? 260 : 190));
+  const scored = pool.map(c => {
+    const gap = Math.max(0, (best - c.score) / 100);
+    const f = c.features || {};
+    let styleScore = 0;
+    if (currentStyle === 'chaos') {
+      styleScore += f.givesCheck ? 1.0 : 0;
+      styleScore += f.isCapture ? 0.45 + f.capturedValue * 0.08 : 0;
+      styleScore += f.hanging ? 2.2 + f.hangingValue * 0.18 : 0;
+      styleScore += f.pvTrap * 0.55;
+      styleScore += f.isPromotion ? 1 : 0;
+      styleScore += Math.random() * 1.1;
+      styleScore -= gap * 1.25;
+    } else {
+      styleScore += f.pvTrap * 1.5;
+      styleScore += f.pvCaptureBait && f.pvCounter ? 2.0 : 0;
+      styleScore += f.hanging ? 1.7 + f.hangingValue * 0.12 : 0;
+      styleScore += f.baitCaptures > 0 ? Math.min(1.3, f.baitCaptures * 0.35) : 0;
+      styleScore += f.givesCheck ? 0.7 : 0;
+      styleScore += f.givesMate ? 10 : 0;
+      styleScore += f.lowMaterial && f.givesCheck ? 1.1 : 0;
+      styleScore += Math.random() * 0.45;
+      styleScore -= gap * 1.65;
+    }
+    return { candidate: c, styleScore };
+  });
+  scored.sort((a, b) => b.styleScore - a.styleScore);
+  const selected = scored.map(x => x.candidate);
+  // Keep the engine's principal variation visible as an alternative even when the style selects another move.
+  for (const candidate of candidates) if (!selected.includes(candidate) && selected.length < 5) selected.push(candidate);
+  return selected.slice(0, 5);
+}
+function evaluationLabel(c) {
+  if (c.mate !== null) return `Мат ${c.mate > 0 ? 'через' : 'у соперника через'} ${Math.abs(c.mate)}`;
+  if (c.cp === null) return 'оценка —';
+  const pawns = c.cp / 100;
+  return `оценка ${pawns > 0 ? '+' : ''}${pawns.toFixed(1)}`;
+}
+function explanationFor(c) {
+  const f = c.features || {};
+  const reasons = [];
+  if (f.givesMate) reasons.push('немедленный мат');
+  if (f.givesCheck) reasons.push('шах');
+  if (f.hanging) reasons.push('приманка: фигуру можно попробовать взять');
+  if (f.pvTrap) reasons.push('в линии движка есть тактический ответ на взятие');
+  if (f.isCapture) reasons.push('взятие');
+  if (style === 'chaos') {
+    if (f.hanging) reasons.push('рискованная жертва');
+    if (!reasons.length) reasons.push('выбран за активность и непредсказуемость среди ходов движка');
+  } else if (!reasons.length) {
+    reasons.push('сохранение скрытых ресурсов и практических контршансов');
+  }
+  return `${reasons.join(' · ')}. ${evaluationLabel(c)}.`;
+}
+function showAnalysisResult() {
+  const candidate = analysisCandidates[selectedCandidateIndex];
+  if (!candidate) return;
+  $('analysisResult').classList.remove('hidden');
+  $('recommendedMove').textContent = candidate.move.san;
+  $('recommendedExplanation').textContent = explanationFor(candidate);
+  const list = $('candidateList'); list.innerHTML = '';
+  analysisCandidates.forEach((c, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `candidate ${index === selectedCandidateIndex ? 'selected' : ''}`;
+    button.innerHTML = `<span class="candidate-san">${escapeHtml(c.move.san)}</span><span class="candidate-note">${index === 0 ? 'вариант стиля' : 'альтернатива'}</span><span class="candidate-eval">${escapeHtml(evaluationLabel(c))}</span>`;
+    button.addEventListener('click', () => { selectedCandidateIndex = index; showAnalysisResult(); renderBoard(); });
+    list.appendChild(button);
+  });
+  $('applyBtn').textContent = 'Записать этот ход на доску';
+}
+function applyRecommendation() {
+  const candidate = analysisCandidates[selectedCandidateIndex];
+  if (!candidate || !myTurn()) return;
+  try {
+    game.move({ from: candidate.move.from, to: candidate.move.to, promotion: candidate.move.promotion || 'q' });
+    afterPositionChange();
+  } catch (e) { errorBox(`Не удалось применить ход: ${e.message}`); }
+}
+function changePlayerColor(color) {
+  if (color === playerColor) return;
+  if (game.history().length && !confirm('Смена цвета начнёт новую партию. Продолжить?')) return;
+  playerColor = color;
+  document.querySelectorAll('[data-color]').forEach(btn => btn.classList.toggle('active', btn.dataset.color === color));
+  afterPositionChange();
+}
+function changeStyle(nextStyle) {
+  style = nextStyle;
+  document.querySelectorAll('[data-style]').forEach(btn => btn.classList.toggle('active', btn.dataset.style === style));
+  if (rawAnalysisCandidates.length) {
+    analysisCandidates = chooseByStyle(rawAnalysisCandidates, style);
+    selectedCandidateIndex = 0; showAnalysisResult(); renderBoard();
+  }
+}
+function resetGame() {
+  if (game.history().length && !confirm('Начать новую партию? Текущая история будет очищена.')) return;
+  game = new Chess(); afterPositionChange(); $('moveInput').value = '';
+}
+function undoMove() {
+  if (!game.history().length) return;
+  game.undo(); afterPositionChange();
+}
+
+$('analyzeBtn').addEventListener('click', startAnalysis);
+$('applyBtn').addEventListener('click', applyRecommendation);
+$('enterMoveBtn').addEventListener('click', inputOpponentMove);
+$('moveInput').addEventListener('keydown', e => { if (e.key === 'Enter') inputOpponentMove(); });
+$('undoBtn').addEventListener('click', undoMove);
+$('resetBtn').addEventListener('click', resetGame);
+$('retryEngine').addEventListener('click', () => startEngine(0));
+document.querySelectorAll('[data-color]').forEach(btn => btn.addEventListener('click', () => changePlayerColor(btn.dataset.color)));
+document.querySelectorAll('[data-style]').forEach(btn => btn.addEventListener('click', () => changeStyle(btn.dataset.style)));
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('./sw.js?v=3').catch(() => {});
+}
+renderBoard();
+startEngine(0);
