@@ -67,7 +67,6 @@ let rawAnalysisCandidates = [];
 let selectedCandidateIndex = 0;
 let engineWorker = null;
 let engineReady = false;
-let engineMirrorIndex = 0;
 let engineTimer = null;
 let requestTimer = null;
 let currentSearch = null;
@@ -228,18 +227,18 @@ function renderOpening() {
     : 'Дебют определяется автоматически по последовательности ходов. Ничего выбирать не нужно.';
 }
 
-function startEngine(mirrorIndex = 0) {
+function startEngine() {
   engineBootAttempt++;
   const attemptId = engineBootAttempt;
-  engineMirrorIndex = mirrorIndex;
   engineReady = false;
   clearError();
   if (engineWorker) { try { engineWorker.terminate(); } catch (_) {} }
   if (engineTimer) clearTimeout(engineTimer);
-  setEngineStatus('loading', mirrorIndex === 0 ? 'Загружаю Stockfish 19 Lite…' : 'Пробую резервный источник движка…');
+  setEngineStatus('loading', 'Загружаю локальный Stockfish 19 Lite…');
   renderBoard();
   try {
-    engineWorker = new Worker(`./engine-worker.js?mirror=${mirrorIndex === 0 ? 'jsdelivr' : 'unpkg'}&v=4`);
+    // The engine and its WASM file are served from this GitHub Pages project.
+    engineWorker = new Worker('./stockfish-19-lite-single.js');
   } catch (e) {
     engineFailure(`Браузер не смог создать Worker: ${e.message}`);
     return;
@@ -247,29 +246,29 @@ function startEngine(mirrorIndex = 0) {
   engineWorker.onmessage = (event) => {
     if (attemptId !== engineBootAttempt) return;
     const line = typeof event.data === 'string' ? event.data : String(event.data ?? '');
-    if (line.startsWith('ENGINE_IMPORT_ERROR') || line.startsWith('ENGINE_ABORT')) {
-      if (mirrorIndex === 0) { startEngine(1); return; }
-      engineFailure(`Stockfish не загрузился: ${line}`); return;
+    if (line.startsWith('Aborted(') || line.startsWith('ENGINE_ABORT')) {
+      engineFailure(`Stockfish прервал запуск: ${line}`);
+      return;
     }
     handleEngineLine(line);
   };
   engineWorker.onerror = (event) => {
     if (attemptId !== engineBootAttempt) return;
-    if (mirrorIndex === 0) { startEngine(1); return; }
-    engineFailure(`Ошибка Worker: ${event.message || 'неизвестная ошибка'}`);
+    const detail = event.message || 'не удалось загрузить локальный файл движка';
+    engineFailure(`Ошибка Worker: ${detail}. Проверь наличие stockfish-19-lite-single.js и stockfish-19-lite-single.wasm в корне репозитория.`);
+  };
+  engineWorker.onmessageerror = () => {
+    if (attemptId === engineBootAttempt) engineFailure('Браузер не смог прочитать ответ движка. Обнови страницу и проверь файлы Stockfish.');
   };
 
-  // Stockfish speaks UCI but does not announce readiness by itself.
-  // Explicitly start the UCI handshake; handleEngineLine() will then
-  // send options + isready after receiving "uciok".
+  // Stockfish accepts UCI commands once its worker script has initialized.
   engineWorker.postMessage('uci');
 
   engineTimer = setTimeout(() => {
     if (!engineReady && attemptId === engineBootAttempt) {
-      if (mirrorIndex === 0) startEngine(1);
-      else engineFailure('Движок не ответил. Проверь соединение и нажми «Подключить» ещё раз.');
+      engineFailure('Stockfish не ответил за 30 секунд. Проверь, что оба файла движка загружены в корень репозитория и открываются без ошибки.');
     }
-  }, 18000);
+  }, 30000);
 }
 function engineFailure(message) {
   engineReady = false;
@@ -292,7 +291,7 @@ function handleEngineLine(line) {
   if (line === 'readyok') {
     engineReady = true;
     if (engineTimer) clearTimeout(engineTimer);
-    setEngineStatus('ready', 'Stockfish 19 Lite подключён');
+    setEngineStatus('ready', 'Stockfish 19 Lite подключён локально');
     clearError(); renderBoard(); return;
   }
   if (line.startsWith('info ')) {
@@ -332,7 +331,7 @@ function startAnalysis() {
       engineWorker.postMessage('stop');
       currentSearch = null;
       $('progressLine').classList.add('hidden');
-      setEngineStatus('ready', 'Stockfish 19 Lite подключён');
+      setEngineStatus('ready', 'Stockfish 19 Lite подключён локально');
       errorBox('Анализ слишком долго не отвечает. Попробуй меньшую глубину.');
       renderBoard();
     }
@@ -355,7 +354,7 @@ function finishSearch(line) {
   if (requestTimer) clearTimeout(requestTimer);
   const search = currentSearch; currentSearch = null;
   $('progressLine').classList.add('hidden');
-  setEngineStatus('ready', 'Stockfish 19 Lite подключён');
+  setEngineStatus('ready', 'Stockfish 19 Lite подключён локально');
   const candidates = [...search.candidates.values()]
     .filter(c => c.pv && c.pv.length && (c.cp !== null || c.mate !== null))
     .sort((a, b) => a.multipv - b.multipv)
@@ -535,12 +534,12 @@ $('enterMoveBtn').addEventListener('click', inputOpponentMove);
 $('moveInput').addEventListener('keydown', e => { if (e.key === 'Enter') inputOpponentMove(); });
 $('undoBtn').addEventListener('click', undoMove);
 $('resetBtn').addEventListener('click', resetGame);
-$('retryEngine').addEventListener('click', () => startEngine(0));
+$('retryEngine').addEventListener('click', () => startEngine());
 document.querySelectorAll('[data-color]').forEach(btn => btn.addEventListener('click', () => changePlayerColor(btn.dataset.color)));
 document.querySelectorAll('[data-style]').forEach(btn => btn.addEventListener('click', () => changeStyle(btn.dataset.style)));
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js?v=4').catch(() => {});
+  navigator.serviceWorker.register('./sw.js?v=5').catch(() => {});
 }
 renderBoard();
-startEngine(0);
+startEngine();

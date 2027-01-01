@@ -1,19 +1,35 @@
-# Ars Bellorum
+# Ars Bellorum v0.4 — локальный Stockfish
 
-A mobile-first chess position assistant for GitHub Pages.
+Эта сборка больше не загружает Stockfish с jsDelivr или unpkg. Движок запускается отдельным Web Worker с GitHub Pages, а файл WASM находится рядом с JS-файлом.
 
-## Files
-- `index.html`, `style.css`, `app.js`: interface and game logic.
-- `engine-worker.js`: loads the single-threaded Stockfish 19 Lite browser engine from a CDN, with a second CDN as fallback.
-- `sw.js`: versioned service worker cache.
-- `manifest.webmanifest`: Add to Home Screen metadata.
+## Важно: два файла движка нужно добавить отдельно
 
-## How it works
-The user chooses a side and records the opponent's moves on the board (or as SAN/UCI notation). Stockfish analyzes the user's turn. CHAOS and DECEPTION reorder a limited set of Stockfish MultiPV candidate moves using tactical heuristics; they do not replace the engine's search and are intentionally practical/style filters rather than guarantees.
+В архив по техническим причинам не включены бинарные файлы Stockfish. Скачай их из официального релиза `stockfish.js` 19.0.2:
 
-Opening names are recognized automatically from the SAN move sequence.
+https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2
 
-## Publishing
-Place all files in the repository root and enable GitHub Pages from `main` / `/(root)`.
+В разделе **Assets** нужны ровно эти два файла:
 
-See `THIRD-PARTY.md` for third-party notices.
+- `stockfish-19-lite-single.js`
+- `stockfish-19-lite-single.wasm`
+
+Положи оба файла в корень репозитория `Ars-Bellorum`, на одном уровне с `index.html`. Не переименовывай их и не помещай в отдельную папку.
+
+## Публикация на GitHub Pages
+
+1. Распакуй архив.
+2. В репозитории выбери Upload files.
+3. Загрузи содержимое папки `ars-bellorum` в корень репозитория, заменив одноимённые файлы.
+4. Одновременно добавь два файла движка из списка выше.
+5. Сделай один Commit changes.
+6. Открой сайт в Safari и обнови страницу. Если ранее приложение было добавлено на экран «Домой», полностью закрой его и открой снова.
+
+## Какие файлы в репозитории меняются
+
+Заменить: `index.html`, `app.js`, `sw.js`.
+
+Остальные файлы интерфейса (`style.css`, `manifest.webmanifest`, `icon-192.png`, `icon-512.png`) оставлены в комплекте и могут быть загружены поверх старых без изменений.
+
+Добавить: `stockfish-19-lite-single.js` и `stockfish-19-lite-single.wasm`.
+
+Старый `engine-worker.js` больше не используется. Его можно оставить в репозитории или удалить.
