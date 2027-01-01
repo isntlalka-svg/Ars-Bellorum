@@ -239,7 +239,7 @@ function startEngine(mirrorIndex = 0) {
   setEngineStatus('loading', mirrorIndex === 0 ? 'Загружаю Stockfish 19 Lite…' : 'Пробую резервный источник движка…');
   renderBoard();
   try {
-    engineWorker = new Worker(`./engine-worker.js?mirror=${mirrorIndex === 0 ? 'jsdelivr' : 'unpkg'}&v=3`);
+    engineWorker = new Worker(`./engine-worker.js?mirror=${mirrorIndex === 0 ? 'jsdelivr' : 'unpkg'}&v=4`);
   } catch (e) {
     engineFailure(`Браузер не смог создать Worker: ${e.message}`);
     return;
@@ -258,6 +258,12 @@ function startEngine(mirrorIndex = 0) {
     if (mirrorIndex === 0) { startEngine(1); return; }
     engineFailure(`Ошибка Worker: ${event.message || 'неизвестная ошибка'}`);
   };
+
+  // Stockfish speaks UCI but does not announce readiness by itself.
+  // Explicitly start the UCI handshake; handleEngineLine() will then
+  // send options + isready after receiving "uciok".
+  engineWorker.postMessage('uci');
+
   engineTimer = setTimeout(() => {
     if (!engineReady && attemptId === engineBootAttempt) {
       if (mirrorIndex === 0) startEngine(1);
@@ -534,7 +540,7 @@ document.querySelectorAll('[data-color]').forEach(btn => btn.addEventListener('c
 document.querySelectorAll('[data-style]').forEach(btn => btn.addEventListener('click', () => changeStyle(btn.dataset.style)));
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js?v=3').catch(() => {});
+  navigator.serviceWorker.register('./sw.js?v=4').catch(() => {});
 }
 renderBoard();
 startEngine(0);

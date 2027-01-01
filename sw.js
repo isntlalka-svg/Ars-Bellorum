@@ -1,5 +1,5 @@
-const CACHE_NAME = 'ars-bellorum-v3';
-const CORE = ['./', './index.html', './style.css?v=3', './app.js?v=3', './engine-worker.js?v=3', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = 'ars-bellorum-v4';
+const CORE = ['./', './index.html', './style.css?v=4', './app.js?v=4', './engine-worker.js?v=4', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting()));
 });
