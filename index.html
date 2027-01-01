@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171512">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ars Bellorum">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<title>Ars Bellorum — шахматный помощник</title>
+</head>
+<body>
+<header><div><h1>Ars Bellorum</h1><p>Шахматный помощник · прототип</p></div><span id="engineState" class="state">Движок: подключение…</span></header>
+<main>
+<section class="board-wrap">
+  <div class="board-top"><span id="turnLabel">Ход белых</span><span id="eval">Оценка: —</span></div>
+  <div id="board" class="board" aria-label="Шахматная доска"></div>
+  <div class="board-actions">
+    <button id="undo">← Назад</button><button id="reset" class="secondary">Новая партия</button>
+  </div>
+</section>
+<section class="panel">
+  <h2>Ход и анализ</h2>
+  <p class="hint">Выбери фигуру и клетку назначения. Чтобы внести ход друга, просто сделай его на доске — затем запроси ответ движка.</p>
+  <div class="controls">
+    <label>Сила игры (ориентировочный Elo)
+      <select id="elo">
+        <option value="400">400</option><option value="800">800</option><option value="1200" selected>1200</option><option value="1600">1600</option><option value="2000">2000</option><option value="2400">2400</option><option value="2800">Максимальная</option>
+      </select>
+    </label>
+    <label>Стиль
+      <select id="style">
+        <option value="balanced">Сбалансированный</option>
+        <option value="aggressive">Атакующий</option>
+        <option value="sacrificial">Искать жертвы</option>
+      </select>
+    </label>
+    <label>Глубина анализа
+      <select id="depth"><option value="8">Быстро</option><option value="12" selected>Обычно</option><option value="16">Глубже</option><option value="20">Максимум (медленно)</option></select>
+    </label>
+  </div>
+  <button id="suggest" class="primary">Найти ход движка</button>
+  <div id="recommendation" class="recommend">Ожидаю позицию.</div>
+  <div class="line-box"><h3>История ходов</h3><div id="moves">Партия ещё не началась.</div></div>
+  <div class="line-box"><h3>Нестандартные дебюты</h3>
+    <select id="opening">
+      <option value="">Выбрать дебют…</option>
+      <option value="bongcloud">Bongcloud Attack</option>
+      <option value="grob">Grob's Attack</option>
+      <option value="englund">Englund Gambit</option>
+      <option value="stafford">Stafford Gambit</option>
+      <option value="halloween">Halloween Gambit</option>
+      <option value="muzio">Muzio Gambit</option>
+      <option value="cochrane">Cochrane Gambit</option>
+    </select>
+    <p id="openingInfo" class="hint">Выбор покажет стартовую идею. Ходы можно разыграть вручную.</p>
+  </div>
+  <p class="footnote">Прототип использует внешние библиотеки chess.js и Stockfish. Для первого запуска нужен интернет. Сила Elo приблизительная: это настройка поведения движка, а не точная сертификация рейтинга.</p>
+</section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
