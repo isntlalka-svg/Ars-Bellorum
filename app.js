@@ -12,10 +12,18 @@ try {
 }
 const FILES = 'abcdefgh';
 const VALUES = { p: 1, n: 3, b: 3.2, r: 5, q: 9, k: 100 };
-const SYMBOLS = {
-  w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
-  b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+const MEDIEVAL_FORMS = {
+  k: `<path d="M50 8V25M40 16H60"/><path d="M34 31L38 22H62L66 31L63 42H37Z"/><path d="M39 42H61L67 78H33Z"/><path d="M29 81H71L77 91H23Z"/><path d="M34 52H66M38 62H62"/>`,
+  q: `<path d="M25 27L34 39L43 22L50 37L58 22L67 39L76 27L70 58H30Z"/><path d="M31 61H69L73 78H27Z"/><path d="M24 81H76L82 92H18Z"/><circle cx="34" cy="24" r="4"/><circle cx="50" cy="17" r="4"/><circle cx="66" cy="24" r="4"/>`,
+  r: `<path d="M27 25H39V36H47V25H59V36H69V25H79V43H73V78H27V43H21V25Z"/><path d="M37 47H63V78H37Z"/><path d="M43 53V65M57 53V65"/><path d="M22 81H78L83 92H17Z"/>`,
+  b: `<path d="M50 14C38 25 33 37 37 49L43 58H57L63 49C67 37 62 25 50 14Z"/><path d="M38 58H62L68 78H32Z"/><path d="M25 81H75L81 92H19Z"/><path d="M50 23L43 39L50 47L57 39Z"/>`,
+  n: `<path d="M27 78C25 64 27 52 35 43L31 29L43 18L53 29L69 31L78 45L69 52L64 78Z"/><path d="M42 35L52 39L60 47L51 49L44 44Z"/><path d="M62 39L65 39"/><path d="M31 81H69L77 92H23Z"/><path d="M39 54L33 64M48 58L44 72"/>`,
+  p: `<path d="M50 18C39 18 33 27 35 37C36 44 42 49 50 49C58 49 64 44 65 37C67 27 61 18 50 18Z"/><path d="M38 51H62L68 78H32Z"/><path d="M25 81H75L81 92H19Z"/><path d="M50 22V12M44 17H56"/>`
 };
+function pieceSvg(piece) {
+  const shade = piece.color === 'w' ? 'white' : 'black';
+  return `<span class="piece ${shade}" aria-hidden="true"><svg viewBox="0 0 100 104" focusable="false"><g class="piece-silhouette">${MEDIEVAL_FORMS[piece.type] || MEDIEVAL_FORMS.p}<path class="piece-base-line" d="M27 87H73M33 95H67"/></g><path class="piece-engraving" d="M50 29V38M46 34H54M42 70H58"/></svg></span>`;
+}
 const OPENINGS = [
   ['Сицилианская защита', 'e4 c5'],
   ['Французская защита', 'e4 e6'],
@@ -72,6 +80,8 @@ let requestTimer = null;
 let currentSearch = null;
 let engineBootAttempt = 0;
 let lastEngineInfo = '';
+let activeBoardDrag = null;
+let suppressNextBoardClick = false;
 
 function normalizeSan(san) { return String(san).replace(/[+#?!]+/g, '').replace(/0-0-0/g, 'O-O-O').replace(/0-0/g, 'O-O'); }
 function setEngineStatus(state, message) {
@@ -131,10 +141,9 @@ function renderBoard() {
         const coord = document.createElement('span'); coord.className = 'coord'; coord.textContent = String(rank + 1); button.appendChild(coord);
       }
       if (piece) {
-        const glyph = document.createElement('span');
-        glyph.className = `piece ${piece.color === 'w' ? 'white' : 'black'}`;
-        glyph.textContent = SYMBOLS[piece.color][piece.type];
-        button.appendChild(glyph);
+        const holder = document.createElement('span');
+        holder.innerHTML = pieceSvg(piece);
+        button.appendChild(holder.firstElementChild);
       }
       button.addEventListener('click', () => onSquareClick(squareName));
       boardElement.appendChild(button);
@@ -144,8 +153,8 @@ function renderBoard() {
   $('moveCounter').textContent = `Ход ${game.moveNumber()}`;
   $('orientationLabel').textContent = `Вы играете ${playerColor === 'w' ? 'белыми' : 'чёрными'}`;
   $('checkLabel').textContent = game.isCheck() ? 'ШАХ' : '';
-  $('instruction').textContent = gameOverText() || (myTurn() ? 'Твой ход. Запусти анализ, выбери рекомендацию и запиши её на доску.' : 'Соперник ходит. Отметь его фигуру и клетку назначения на доске.');
-  $('entryHint').textContent = gameOverText() || (myTurn() ? 'Сейчас твой ход — вводить нечего.' : 'Ожидается ход соперника.');
+  $('instruction').textContent = gameOverText() || (myTurn() ? 'Твой ход. Перетащи фигуру на нужную клетку или выбери рекомендацию движка.' : 'Ход соперника. Перетащи его фигуру на новую клетку или введи ход ниже.');
+  $('entryHint').textContent = gameOverText() || (myTurn() ? 'Сейчас твой ход — сделай ход на доске или выбери рекомендацию.' : 'Ожидается ход соперника.');
   $('analyzeBtn').disabled = !myTurn() || !!gameOverText() || !engineReady || !!currentSearch;
   $('enterMoveBtn').disabled = myTurn() || !!gameOverText();
   $('moveInput').disabled = myTurn() || !!gameOverText();
@@ -153,13 +162,8 @@ function renderBoard() {
   renderOpening();
   renderHistory();
 }
-function onSquareClick(square) {
-  if (myTurn() || gameOverText()) return;
+function selectBoardSquare(square) {
   const piece = game.get(square);
-  if (selectedSquare) {
-    const move = selectedLegal.find(m => m.to === square);
-    if (move) { makeOpponentMove(move); return; }
-  }
   if (piece && piece.color === game.turn()) {
     selectedSquare = square;
     selectedLegal = game.moves({ square, verbose: true });
@@ -167,6 +171,79 @@ function onSquareClick(square) {
     selectedSquare = null;
     selectedLegal = [];
   }
+}
+function onSquareClick(square) {
+  if (suppressNextBoardClick) { suppressNextBoardClick = false; return; }
+  if (gameOverText()) return;
+  if (selectedSquare) {
+    const move = selectedLegal.find(m => m.to === square);
+    if (move) { makeBoardMove(move); return; }
+  }
+  selectBoardSquare(square);
+  renderBoard();
+}
+function makeBoardMove(move) {
+  try {
+    const made = game.move({ from: move.from, to: move.to, promotion: move.promotion || 'q' });
+    if (!made) return;
+    afterPositionChange();
+  } catch (e) { errorBox(`Не удалось записать ход: ${e.message}`); }
+}
+function beginBoardDrag(event) {
+  if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (gameOverText()) return;
+  const squareElement = event.target.closest('.square');
+  if (!squareElement) return;
+  const from = squareElement.dataset.square;
+  const piece = game.get(from);
+  if (!piece || piece.color !== game.turn()) return;
+  selectedSquare = from;
+  selectedLegal = game.moves({ square: from, verbose: true });
+  const ghost = document.createElement('div');
+  ghost.className = 'piece-drag-ghost';
+  ghost.innerHTML = pieceSvg(piece);
+  document.body.appendChild(ghost);
+  activeBoardDrag = { pointerId: event.pointerId, from, piece, ghost };
+  moveDragGhost(event.clientX, event.clientY);
+  event.preventDefault();
+}
+function moveDragGhost(x, y) {
+  if (!activeBoardDrag) return;
+  activeBoardDrag.ghost.style.left = `${x}px`;
+  activeBoardDrag.ghost.style.top = `${y}px`;
+  document.querySelectorAll('.square.drag-over').forEach(el => el.classList.remove('drag-over'));
+  const target = document.elementFromPoint(x, y)?.closest('.square');
+  if (target) target.classList.add('drag-over');
+}
+function endBoardDrag(event) {
+  if (!activeBoardDrag || event.pointerId !== activeBoardDrag.pointerId) return;
+  const drag = activeBoardDrag;
+  activeBoardDrag = null;
+  drag.ghost.remove();
+  document.querySelectorAll('.square.drag-over').forEach(el => el.classList.remove('drag-over'));
+  const targetElement = document.elementFromPoint(event.clientX, event.clientY)?.closest('.square');
+  const to = targetElement?.dataset.square;
+  const move = to && selectedLegal.find(m => m.to === to);
+  suppressNextBoardClick = true;
+  setTimeout(() => { suppressNextBoardClick = false; }, 0);
+  if (move) {
+    makeBoardMove(move);
+    return;
+  }
+  if (to && to !== drag.from) {
+    const targetPiece = game.get(to);
+    if (targetPiece && targetPiece.color === game.turn()) selectBoardSquare(to);
+    else selectBoardSquare(drag.from);
+  } else {
+    selectBoardSquare(drag.from);
+  }
+  renderBoard();
+}
+function cancelBoardDrag() {
+  if (!activeBoardDrag) return;
+  activeBoardDrag.ghost.remove();
+  activeBoardDrag = null;
+  document.querySelectorAll('.square.drag-over').forEach(el => el.classList.remove('drag-over'));
   renderBoard();
 }
 function clearAnalysis() {
@@ -528,6 +605,11 @@ function undoMove() {
   game.undo(); afterPositionChange();
 }
 
+$('board').addEventListener('pointerdown', beginBoardDrag);
+document.addEventListener('pointermove', event => { if (activeBoardDrag && event.pointerId === activeBoardDrag.pointerId) moveDragGhost(event.clientX, event.clientY); }, { passive: true });
+document.addEventListener('pointerup', endBoardDrag);
+document.addEventListener('pointercancel', cancelBoardDrag);
+
 $('analyzeBtn').addEventListener('click', startAnalysis);
 $('applyBtn').addEventListener('click', applyRecommendation);
 $('enterMoveBtn').addEventListener('click', inputOpponentMove);
@@ -539,7 +621,7 @@ document.querySelectorAll('[data-color]').forEach(btn => btn.addEventListener('c
 document.querySelectorAll('[data-style]').forEach(btn => btn.addEventListener('click', () => changeStyle(btn.dataset.style)));
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js?v=5').catch(() => {});
+  navigator.serviceWorker.register('./sw.js?v=6').catch(() => {});
 }
 renderBoard();
 startEngine();

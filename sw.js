@@ -1,9 +1,9 @@
-const CACHE_NAME = 'ars-bellorum-v5';
+const CACHE_NAME = 'ars-bellorum-v6';
 const CORE = [
   './',
   './index.html',
-  './style.css?v=4',
-  './app.js?v=5',
+  './style.css?v=5',
+  './app.js?v=6',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
