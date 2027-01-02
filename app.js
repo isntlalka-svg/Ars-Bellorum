@@ -509,6 +509,7 @@ function inspectCandidate(fen, move, pv) {
   const hangingValue = capturesOnDestination.length ? (VALUES[position.get(move.to)?.type || 'p'] || 1) : 0;
   const availableCaptures = replies.filter(reply => !!reply.captured);
   let pvTrap = 0, pvCaptureBait = false, pvCounter = false;
+  let pvChecks = 0, pvCaptures = 0, pvSacrifices = 0, pvPromotions = 0;
   if (pv.length >= 3) {
     const lineGame = new Chess(fen);
     try {
@@ -526,6 +527,22 @@ function inspectCandidate(fen, move, pv) {
       }
     } catch (_) { /* a truncated PV is not a fatal error */ }
   }
+  // Read the engine's principal variation as a short tactical story, not just a first move.
+  const lineGame = new Chess(fen);
+  try {
+    for (const uci of pv.slice(0, 9)) {
+      const before = lineGame.turn();
+      const played = lineGame.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
+      if (!played) break;
+      if (played.captured) pvCaptures++;
+      if (played.promotion) pvPromotions++;
+      if (lineGame.isCheck()) pvChecks++;
+      // A capture that wins material immediately after an offered piece is a counter-sacrifice motif.
+      if (before !== position.turn() && played.captured && (VALUES[played.captured] || 0) >= 3) pvSacrifices++;
+    }
+  } catch (_) { /* incomplete engine lines are expected */ }
+  const ownMaterial = position.board().flat().filter(p => p && p.color === made.color).reduce((sum, p) => sum + (VALUES[p.type] || 0), 0);
+  const enemyMaterial = position.board().flat().filter(p => p && p.color !== made.color).reduce((sum, p) => sum + (VALUES[p.type] || 0), 0);
   return {
     givesCheck: check,
     givesMate: mate,
@@ -534,29 +551,43 @@ function inspectCandidate(fen, move, pv) {
     baitCaptures: availableCaptures.length,
     baitValue: availableCaptures.reduce((sum, m) => sum + (VALUES[m.captured] || 0), 0),
     pvCaptureBait, pvCounter, pvTrap,
+    pvChecks, pvCaptures, pvSacrifices, pvPromotions,
     isCapture: !!made.captured,
     capturedValue: VALUES[made.captured] || 0,
     isCastle: String(made.flags).includes('k') || String(made.flags).includes('q'),
     isPromotion: !!made.promotion,
-    lowMaterial: position.board().flat().filter(Boolean).length <= 10
+    lowMaterial: position.board().flat().filter(Boolean).length <= 10,
+    materialImbalance: Math.abs(ownMaterial - enemyMaterial)
   };
 }
 function chooseByStyle(candidates, currentStyle) {
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0].score;
-  const pool = candidates.filter(c => best - c.score <= (currentStyle === 'chaos' ? 260 : 190));
+  // Chaos may wander far from the engine's first choice, but it is not allowed to throw away a winning position.
+  const pool = candidates.filter(c => best - c.score <= (currentStyle === 'chaos' ? 320 : 190));
   const scored = pool.map(c => {
     const gap = Math.max(0, (best - c.score) / 100);
     const f = c.features || {};
     let styleScore = 0;
     if (currentStyle === 'chaos') {
-      styleScore += f.givesCheck ? 1.0 : 0;
-      styleScore += f.isCapture ? 0.45 + f.capturedValue * 0.08 : 0;
-      styleScore += f.hanging ? 2.2 + f.hangingValue * 0.18 : 0;
-      styleScore += f.pvTrap * 0.55;
-      styleScore += f.isPromotion ? 1 : 0;
-      styleScore += Math.random() * 1.1;
-      styleScore -= gap * 1.25;
+      // A deranged tactician: checks, collisions, sacrifices, promotions and forcing continuations.
+      styleScore += f.givesMate ? 30 : 0;
+      styleScore += f.givesCheck ? 2.8 : 0;
+      styleScore += f.isCapture ? 1.5 + f.capturedValue * 0.22 : 0;
+      styleScore += f.isPromotion ? 4.5 : 0;
+      styleScore += f.hanging ? 2.0 + f.hangingValue * 0.42 : 0;
+      styleScore += f.pvTrap * 1.15;
+      styleScore += f.pvChecks * 0.48;
+      styleScore += f.pvCaptures * 0.38;
+      styleScore += f.pvSacrifices * 0.9;
+      styleScore += f.pvPromotions * 1.8;
+      styleScore += f.lowMaterial && f.givesCheck ? 1.2 : 0;
+      styleScore += f.isCastle ? 0.25 : 0;
+      // Bounded chaos: random preference changes the choice, never overrides the engine's safety window.
+      styleScore += Math.random() * 3.2;
+      styleScore -= gap * 1.55;
+      if (gap > 2.0) styleScore -= (gap - 2.0) * 1.4;
+      if (f.hanging && !f.pvCounter && !f.pvTrap) styleScore -= 1.8 + f.hangingValue * 0.35;
     } else {
       styleScore += f.pvTrap * 1.5;
       styleScore += f.pvCaptureBait && f.pvCounter ? 2.0 : 0;
@@ -591,8 +622,12 @@ function explanationFor(c) {
   if (f.pvTrap) reasons.push('в линии движка есть тактический ответ на взятие');
   if (f.isCapture) reasons.push('взятие');
   if (style === 'chaos') {
-    if (f.hanging) reasons.push('рискованная жертва');
-    if (!reasons.length) reasons.push('выбран за активность и непредсказуемость среди ходов движка');
+    if (f.hanging) reasons.push('фигура выставлена под удар');
+    if (f.pvChecks > 1) reasons.push('форсированная серия шахов');
+    if (f.pvCaptures > 1) reasons.push('разменная мясорубка');
+    if (f.pvSacrifices) reasons.push('тактическая жертва с продолжением');
+    if (f.isPromotion || f.pvPromotions) reasons.push('гонка пешек к превращению');
+    if (!reasons.length) reasons.push('хаотичный активный ход из безопасного пула движка');
   } else if (!reasons.length) {
     reasons.push('сохранение скрытых ресурсов и практических контршансов');
   }
